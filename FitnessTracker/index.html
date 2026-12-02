@@ -1061,6 +1061,7 @@ button.xl.ex-top:active{opacity:.7}
 .rr>svg:last-child{flex:none;color:var(--mute)}
 .rot-acts{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding-top:12px;border-top:1px solid var(--bd)}
 .rot-acts .td-two{display:flex;gap:8px}.rot-acts .td-two .btn{flex:1}
+.p2-stick{display:flex;flex-direction:column;gap:8px}
 </style>
 </head>
 <body>
@@ -1250,7 +1251,16 @@ function lastFull(ex,skip){
  return null;
 }
 function prevByType(ex,skip,t){var lf=lastFull(ex,skip)||[];return lf.filter(function(x){return x.t===t}).map(function(x){return [x.kg,x.reps]})}
-function mkItem(ex,n,target,reps){
+function mkItem(ex,n,target,reps,ts){
+ if(ts&&ts.length){
+  var lf0=lastFull(ex)||[],cnt={},sets0=[];
+  ts.forEach(function(e){
+   var t=e.t||'',k=cnt[t]||0,cand=lf0.filter(function(x){return (x.t||'')===t})[k],o;cnt[t]=k+1;
+   o=cand?{kg:fmt(cand.kg),reps:String(cand.reps),done:false}:{kg:(e.kg===undefined||e.kg===''||isNaN(num(e.kg)))?'':fmt(num(e.kg)),reps:e.reps?String(e.reps):'',done:false};
+   if(t)o.t=t;sets0.push(o);
+  });
+  return {id:uid(),ex:ex,sets:sets0,note:'',target:target||'',sug:null};
+ }
  var lf=lastFull(ex),sets=[];
  if(lf&&lf.some(isNorm)){
   var nn=lf.filter(isNorm).length,sg=null;
@@ -1445,13 +1455,21 @@ function dayDots(ds,tds){
  if(dn.length)return dn.slice(0,2).map(function(x){return dotHTML(tcol(x.tplId))}).join('');
  return dotHTML(null);
 }
+function sessToTplItems(sess,t){
+ var old={};t.items.forEach(function(i){if(!old[i.ex])old[i.ex]=i});
+ return sess.items.map(function(it){
+  var n=it.sets.filter(isNorm),rs=n.map(function(x){return num(x.reps)}).filter(function(v){return v>0}),lo=rs.length?Math.min.apply(null,rs):8,hi=rs.length?Math.max.apply(null,rs):12;
+  return {id:old[it.ex]?old[it.ex].id:uid(),ex:it.ex,sets:Math.max(1,n.length),reps:lo===hi?String(lo):lo+'-'+hi,ts:it.sets.map(function(x){return {t:x.t||'',kg:x.kg,reps:x.reps}})};
+ });
+}
+function sessCountEx(x){return x.items.length+' exo'+(x.items.length>1?'s':'')}
 function curTpl(){return S.tpls.find(function(t){return t.id===ui.route.id})}
 
 function startSession(tid,date){
  if(S.active){toast('Une séance est déjà en cours');return}
  var t=S.tpls.find(function(x){return x.id===tid});
  S.active={id:uid(),date:date||todayISO(),tplId:t?t.id:null,name:t?t.name:'Séance libre',startedAt:Date.now(),
-  items:t?t.items.map(function(i){return mkItem(i.ex,i.sets,i.sets+' × '+i.reps,i.reps)}):[]};
+  items:t?t.items.map(function(i){return mkItem(i.ex,i.sets,i.sets+' × '+i.reps,i.reps,i.ts)}):[]};
  openLogger('active');
 }
 function startFrom(sid,date){
@@ -2452,11 +2470,11 @@ function tplView(){
  h+='<div class="shd"><h2>Exercices</h2></div>';
  if(t.items.length){
   h+='<div class="ap-c p2-el">'+t.items.map(function(it,i){
-   return '<div class="p2-er" data-act="txOpen" data-i="'+i+'" role="button" tabindex="0" aria-label="'+esc(exName(it.ex))+' : réglages"><span class="g">'+svg('p2grip',20)+'</span>'+mdot(it.ex)+'<span class="nm"><b>'+esc(exName(it.ex))+'</b><small>'+MUS[musOf(it.ex)].n+' · Repos '+fmtRest(restFor(it.ex))+'</small></span><span class="sr">'+it.sets+' × '+esc(it.reps)+'</span>'+svg('chev',18)+'</div>';
+   return '<div class="p2-er" data-act="txOpen" data-i="'+i+'" role="button" tabindex="0" aria-label="'+esc(exName(it.ex))+' : réglages"><span class="g">'+svg('p2grip',20)+'</span>'+mdot(it.ex)+'<span class="nm"><b>'+esc(exName(it.ex))+'</b><small>'+MUS[musOf(it.ex)].n+' · Repos '+fmtRest(restFor(it.ex))+'</small></span><span class="sr">'+it.sets+' × '+esc(it.reps)+(function(){var w=it.ts?it.ts.filter(function(x){return x.t==='w'}).length:0;return w?'<small style="display:block;font-size:11px;font-weight:600;opacity:.7;text-align:right">+'+w+' échauf.</small>':''})()+'</span>'+svg('chev',18)+'</div>';
   }).join('')+'</div>';
   if(t.items.length>1)h+='<p class="p2-hint">'+svg('info',16)+'<span>Maintiens une ligne pour la déplacer</span></p>';
  }else h+='<p class="mute small" style="margin:4px 4px 0">Aucun exercice pour l\'instant.</p>';
- h+='<div class="p2-stick"><button class="btn soft" data-act="tplAddEx">'+svg('plus',20)+'Ajouter un exercice</button></div></div></div>';
+ h+='<div class="p2-stick"><button class="btn soft" data-act="tplAddEx">'+svg('plus',20)+'Ajouter un exercice</button><button class="btn soft" data-act="tplFromOpen">'+svg('copy',20)+'Remplacer par une séance passée</button></div></div></div>';
  return h;
 }
 
@@ -2470,7 +2488,7 @@ function sessView(){
  s.items.forEach(function(it){
   h+='<section class="ex"><h3>'+mdot(it.ex)+esc(exName(it.ex))+'</h3>'+(it.note?'<p class="mute small" style="margin:4px 0 0">'+esc(it.note)+'</p>':'')+exSum(s,it)+'<div style="margin-top:6px">'+(function(){var k=0,ci=crownIdx(it.sets,prevBestE1(it.ex,s),false);return it.sets.map(function(x,j){if(isNorm(x))k++;return '<div class="xl"><span class="t mute">'+setLabel(x,k)+'</span><span class="v num">'+fmt(x.kg)+' kg × '+x.reps+(j===ci?crownHTML(23):'')+'</span></div>'}).join('')})()+'</div></section>';
  });
- h+=ui.ro?'<div class="list" style="margin-top:6px"><button class="btn soft" data-act="sessShare" data-id="'+s.id+'">Partager en image</button></div></div></div>':'<div class="list" style="margin-top:6px"><button class="btn soft" data-act="sessShare" data-id="'+s.id+'">Partager en image</button><button class="btn soft" data-act="sessEdit" data-id="'+s.id+'">Modifier</button><button class="btn danger" data-act="sessDelAsk" data-id="'+s.id+'">Supprimer</button></div></div></div>';
+ h+=ui.ro?'<div class="list" style="margin-top:6px"><button class="btn soft" data-act="sessShare" data-id="'+s.id+'">Partager en image</button></div></div></div>':'<div class="list" style="margin-top:6px"><button class="btn soft" data-act="sessShare" data-id="'+s.id+'">Partager en image</button><button class="btn soft" data-act="sessAsTpl" data-id="'+s.id+'">Utiliser comme modèle</button><button class="btn soft" data-act="sessEdit" data-id="'+s.id+'">Modifier</button><button class="btn danger" data-act="sessDelAsk" data-id="'+s.id+'">Supprimer</button></div></div></div>';
  return h;
 }
 
@@ -2590,6 +2608,17 @@ function sheetHTML(){
  }
  if(s.name==='expick'){
   return '<div class="ov"><div class="sheet" role="dialog" aria-label="Choisir un exercice"><div class="sheet-h"><h2>Choisir un exercice</h2><button class="ibtn" data-act="closeSheet" aria-label="Fermer">'+svg('x')+'</button></div><div class="sheet-b"><input class="in t" id="pxq" data-f="pxq" placeholder="Rechercher" value="'+esc(ui.pxq||'')+'" autocomplete="off"><div id="pxlist" style="display:flex;flex-direction:column;gap:8px">'+exPickList()+'</div></div></div></div>';
+ }
+ if(s.name==='asTpl'){
+  var sx=SESS.find(function(q){return q.id===s.sid});if(!sx){ui.sheet=null;return ''}
+  var tl=S.tpls.slice().sort(function(a,b){return (b.id===sx.tplId)-(a.id===sx.tplId)});
+  return '<div class="ov"><div class="sheet" role="dialog" aria-label="Choisir le modèle à remplacer"><div class="sheet-h"><h2>Remplacer quel modèle ?</h2><button class="ibtn" data-act="closeSheet" aria-label="Fermer">'+svg('x')+'</button></div><div class="sheet-b"><p class="mute small" style="margin:0 0 10px">Les exercices du modèle seront remplacés par ceux de la séance du '+dlabel(sx.date)+' ('+sessCountEx(sx)+').</p>'+tl.map(function(t){return '<button class="pk" data-act="asTplAsk" data-tid="'+t.id+'" data-sid="'+sx.id+'"><span>'+dotHTML(t.color)+' '+esc(t.name)+'</span><small>'+(t.id===sx.tplId?'Cette séance · ':'')+t.items.length+' exo'+(t.items.length>1?'s':'')+'</small></button>'}).join('')+'</div></div></div>';
+ }
+ if(s.name==='tplFrom'){
+  var tt=S.tpls.find(function(q){return q.id===s.tid});if(!tt){ui.sheet=null;return ''}
+  var mine=[],other=[];SESS.forEach(function(q){if(!q.items.length)return;((q.tplId===tt.id)?mine:other).push(q)});
+  var row=function(q){return '<button class="pk" data-act="asTplAsk" data-sid="'+q.id+'" data-tid="'+tt.id+'"><span>'+esc(q.name)+' · '+dlabel(q.date)+'</span><small>'+sessCountEx(q)+'</small></button>'};
+  return '<div class="ov"><div class="sheet" role="dialog" aria-label="Choisir une séance passée"><div class="sheet-h"><h2>Choisir une séance</h2><button class="ibtn" data-act="closeSheet" aria-label="Fermer">'+svg('x')+'</button></div><div class="sheet-b"><p class="mute small" style="margin:0 0 10px">Les exercices de « '+esc(tt.name)+' » seront remplacés par ceux de la séance choisie.</p>'+(mine.length?'<div class="cat-t">Séances « '+esc(tt.name)+' »</div>'+mine.slice(0,15).map(row).join(''):'')+(other.length?'<div class="cat-t" style="margin-top:12px">Autres séances</div>'+other.slice(0,15).map(row).join(''):'')+(mine.length||other.length?'':'<p class="mute small">Aucune séance enregistrée.</p>')+'</div></div></div>';
  }
  if(s.name==='rot'){
   var n=S.rot.length,isNew=s.i>=n,cs=isNew?null:S.rot[s.i];
@@ -3042,7 +3071,15 @@ var A={
  xrestS:function(b){var ex=b.dataset.ex,l=S.lib[ex];if(!l)return;var v=Math.max(15,Math.min(900,restFor(ex)+15*(+b.dataset.d)));l.rest=v;dirtyCfg();render()},
  xincS:function(b){var ex=b.dataset.ex,l=S.lib[ex];if(!l)return;var v=Math.round((incFor(ex)+0.5*(+b.dataset.d))*10)/10;l.inc=Math.max(0.5,Math.min(50,v));dirtyCfg();render()},
  xadv:function(){if(ui.sheet)ui.sheet.adv=!ui.sheet.adv;render()},
- tplSets:function(b){var it=curTpl().items[+b.dataset.i];it.sets=Math.min(12,Math.max(1,it.sets+(+b.dataset.d)));dirtyCfg();render()},
+ tplSets:function(b){
+  var it=curTpl().items[+b.dataset.i],d=+b.dataset.d,ns=Math.min(12,Math.max(1,it.sets+d));
+  if(it.ts&&ns!==it.sets){
+   var ix=-1,k;for(k=0;k<it.ts.length;k++)if(it.ts[k].t!=='w'&&it.ts[k].t!=='d')ix=k;
+   if(d>0){var ref=ix>=0?it.ts[ix]:{kg:'',reps:''};it.ts.splice(ix+1,0,{t:'',kg:ref.kg,reps:ref.reps})}
+   else if(ix>=0)it.ts.splice(ix,1);
+  }
+  it.sets=ns;dirtyCfg();render()
+ },
  tplAddEx:function(){ui.pq='';ui.pnm=null;ui.sheet={name:'picker',for:'tpl'};render()},
  tplDup:function(){var t=curTpl(),c=clone(t);c.id='t'+uid();c.name=t.name+' (copie)';c.items.forEach(function(i){i.id=uid()});S.tpls.push(c);dirtyCfg();ui.sheet=null;ui.route={name:'tpl',id:c.id};render();toast('Séance dupliquée')},
  tplDelAsk:function(){ui.modal={title:'Supprimer cette séance ?',text:'Elle disparaît du programme et du planning. Les séances déjà enregistrées restent dans l\'historique.',btns:[{act:'tplDelOk',label:'Supprimer',danger:true},{act:'closeModal',label:'Garder',line:true}]};render()},
@@ -3077,6 +3114,18 @@ var A={
  sessOpen:function(b){var fr=b.dataset.from==='day',id=b.dataset.id;vt('fwd',function(){ui.from=fr?{name:'day',date:ui.route.date}:null;ui.route={name:'sess',id:id};render()})},
  sessBack:function(){vt('back',function(){if(ui.from){ui.route=ui.from;ui.from=null}else{ui.route={name:'main'}}render()})},
  sessRedo:function(b){startFrom(b.dataset.id)},
+ sessAsTpl:function(b){ui.sheet={name:'asTpl',sid:b.dataset.id};render()},
+ tplFromOpen:function(){ui.sheet={name:'tplFrom',tid:ui.route.id};render()},
+ asTplAsk:function(b){
+  var sid=b.dataset.sid||ui.sheet.sid,tid=b.dataset.tid||ui.sheet.tid,x=SESS.find(function(q){return q.id===sid}),t=S.tpls.find(function(q){return q.id===tid});if(!x||!t)return;
+  ui.asT={sid:sid,tid:tid};ui.sheet=null;
+  ui.modal={title:'Remplacer le modèle ?',text:'« '+t.name+' » passera de '+t.items.length+' à '+x.items.length+' exercice'+(x.items.length>1?'s':'')+', dans l\'ordre de la séance du '+dlabel(x.date).replace(/\.$/,'')+'. Tout est repris tel quel : échauffements, dégressives, séries et reps.',btns:[{act:'asTplOk',label:'Remplacer'},{act:'closeModal',label:'Annuler',line:true}]};render();
+ },
+ asTplOk:function(){
+  var a=ui.asT,x=a&&SESS.find(function(q){return q.id===a.sid}),t=a&&S.tpls.find(function(q){return q.id===a.tid});ui.modal=null;ui.asT=null;
+  if(!x||!t){render();return}
+  t.items=sessToTplItems(x,t);dirtyCfg();render();toast('Modèle « '+t.name+' » mis à jour');
+ },
  sessEdit:function(b){var s=SESS.find(function(x){return x.id===b.dataset.id});ui.cur=toEdit(s);openLogger('edit')},
  sessDelAsk:function(b){ui.modal={title:'Supprimer cette séance ?',text:'Elle sera retirée de l\'historique et des courbes.',btns:[{act:'sessDelOk',label:'Supprimer',danger:true,id:b.dataset.id},{act:'closeModal',label:'Garder',line:true}]};render()},
  sessDelOk:function(b){var id=b.dataset.id;SESS=SESS.filter(function(s){return s.id!==id});saveLocal();dropSess(id);ui.modal=null;if(ui.from){ui.route=ui.from;ui.from=null}else{ui.route={name:'main'}}render();toast('Séance supprimée')}
